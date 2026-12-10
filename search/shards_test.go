@@ -1721,7 +1721,10 @@ func TestNewDirectorySearcher_empty(t *testing.T) {
 }
 
 func TestDirectorySearcherOptionsIndexFileOpener(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "cache [test]")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	writeShard := func(name string, repositoryID uint32) {
 		t.Helper()
 		builder := shardtest.Builder(t, &zoekt.Repository{

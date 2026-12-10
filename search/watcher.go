@@ -20,6 +20,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,6 +68,20 @@ func (f watchedFile) equal(other watchedFile) bool {
 		return false
 	}
 	return f.meta == nil || os.SameFile(f.meta, other.meta)
+}
+
+func statWatchedFile(path string) (os.FileInfo, error) {
+	if runtime.GOOS != "windows" {
+		return os.Lstat(path)
+	}
+	// On Windows, Lstat can defer reading the file ID until SameFile is
+	// called. Stat an open handle to capture the ID before a replacement.
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.Stat()
 }
 
 func (sw *DirectoryWatcher) Stop() {
@@ -137,9 +152,15 @@ func versionFromPath(path string) (string, int) {
 func (s *DirectoryWatcher) scan() error {
 	// NOTE: if you change which file extensions are read, please update the
 	// watch implementation.
-	fs, err := filepath.Glob(filepath.Join(s.dir, "*.zoekt"))
+	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return err
+	}
+	var fs []string
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".zoekt") {
+			fs = append(fs, filepath.Join(s.dir, entry.Name()))
+		}
 	}
 
 	latest := map[string]int{}
@@ -163,7 +184,7 @@ func (s *DirectoryWatcher) scan() error {
 			continue
 		}
 
-		fi, err := os.Lstat(fn)
+		fi, err := statWatchedFile(fn)
 		if err != nil {
 			continue
 		}
@@ -173,7 +194,7 @@ func (s *DirectoryWatcher) scan() error {
 			modTime: fi.ModTime(),
 		}
 
-		fiMeta, err := os.Lstat(fn + ".meta")
+		fiMeta, err := statWatchedFile(fn + ".meta")
 		if err == nil {
 			current.meta = fiMeta
 			if fiMeta.ModTime().After(current.modTime) {

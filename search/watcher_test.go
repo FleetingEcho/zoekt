@@ -85,8 +85,13 @@ func TestDirWatcherReloadsReplacementWithSameModTime(t *testing.T) {
 			if err := dw.scan(); err != nil {
 				t.Fatal(err)
 			}
-			if got := <-logger.loads; got != shard {
-				t.Fatalf("got replacement load %q, want %q", got, shard)
+			select {
+			case got := <-logger.loads:
+				if got != shard {
+					t.Fatalf("got replacement load %q, want %q", got, shard)
+				}
+			default:
+				t.Fatalf("did not reload replaced %s with unchanged modification time", replaced)
 			}
 
 			if err := dw.scan(); err != nil {
